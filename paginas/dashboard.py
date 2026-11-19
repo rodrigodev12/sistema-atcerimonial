@@ -1,3 +1,4 @@
+import html
 import streamlit as st
 import pandas as pd
 import shared
@@ -37,32 +38,24 @@ if is_admin:
                         st.warning("O título não pode ficar vazio.")
 
 # ⏳ Contagem Regressiva
-from datetime import datetime
-import pytz
-try:
-    data_val = str(evento_atual["data"]) if pd.notna(evento_atual["data"]) else ""
-    data_evento_str = data_val.strip()
-    data_evento = datetime.strptime(data_evento_str, "%d/%m/%Y").date()
-    
-    # Define o fuso horário do Brasil e pega a data de hoje correta no Brasil
-    fuso_brasil = pytz.timezone('America/Sao_Paulo')
-    hoje = datetime.now(fuso_brasil).date()
-    
-    # Cálculo exato dos dias restantes
-    dias = (data_evento - hoje).days
-    
+dias = shared.calcular_dias_restantes_evento(evento_atual)
+if dias is not None:
     if dias > 0:
         st.info(f"💍 **Faltam {dias} dias para o grande dia! ({evento_atual['data']})**")
     elif dias == 0:
         st.success(f"🎉 **É hoje! O grande dia chegou! 💍**")
     else:
         st.success(f"✨ **O casamento aconteceu em {evento_atual['data']}! 🎉**")
-except Exception:
+else:
     st.warning(f"Data do evento cadastrada: **{evento_atual['data']}** (insira no formato DD/MM/AAAA para habilitar contagem)")
 
+fornecedores_lista = evento_atual.get("fornecedores", [])
+if not fornecedores_lista:
+    st.info("Nenhum fornecedor cadastrado neste evento ainda.")
+    st.stop()
 
-
-df_f  = pd.DataFrame(evento_atual["fornecedores"])
+df_f  = pd.DataFrame(fornecedores_lista)
+df_f["VALOR CONTRATO"] = pd.to_numeric(df_f.get("VALOR CONTRATO", 0.0), errors="coerce").fillna(0.0)
 total = len(df_f)
 
 contratados = int((df_f["STATUS"] == "CONTRATADO").sum())
@@ -142,6 +135,6 @@ if not df_urgente.empty:
         emp_val = str(row["EMPRESA"]) if pd.notna(row["EMPRESA"]) and row["EMPRESA"] is not None else ""
         emp = emp_val.strip() if emp_val.strip() else "Empresa não definida"
         st.markdown(
-            f"<div class='alert-row'>🔴 <b>{row['SETOR']}</b> — {emp}</div>",
+            f"<div class='alert-row'>🔴 <b>{html.escape(str(row['SETOR']))}</b> — {html.escape(emp)}</div>",
             unsafe_allow_html=True,
         )

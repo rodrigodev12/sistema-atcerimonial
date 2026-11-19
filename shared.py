@@ -9,7 +9,9 @@ import random
 import string
 import secrets
 import base64
+import copy
 import hashlib
+import html
 from datetime import datetime
 from PIL import Image, ImageOps
 from supabase import create_client, Client
@@ -213,6 +215,9 @@ def _dados_iniciais() -> dict:
 def gerar_link_token() -> str:
     return secrets.token_hex(12)
 
+def _novo_briefing() -> dict:
+    return copy.deepcopy(BRIEFING_DEFAULTS)
+
 def _novo_evento(noivos: str, data: str) -> dict:
     return {
         "noivos": noivos,
@@ -231,7 +236,7 @@ def _novo_evento(noivos: str, data: str) -> dict:
             {"id": item["id"], "grupo": item["grupo"], "tarefa": item["tarefa"], "feito": False}
             for item in CHECKLIST_NOIVOS_PADRAO
         ],
-        "briefing": dict(BRIEFING_DEFAULTS),
+        "briefing": _novo_briefing(),
         "roteiro": [r.copy() for r in ROTEIRO_PADRAO],
     }
 
@@ -447,7 +452,7 @@ def adicionar_referencias_visuais(ev_id: str, arquivos: list) -> int:
         return 0
         
     if "briefing" not in ev:
-        ev["briefing"] = dict(BRIEFING_DEFAULTS)
+        ev["briefing"] = _novo_briefing()
     if "referencias_visuais" not in ev["briefing"]:
         ev["briefing"]["referencias_visuais"] = []
         
@@ -508,7 +513,7 @@ def adicionar_cor_paleta(ev_id: str, hex_code: str, nome: str = "") -> bool:
     if not ev:
         return False
     if "briefing" not in ev:
-        ev["briefing"] = dict(BRIEFING_DEFAULTS)
+        ev["briefing"] = _novo_briefing()
     if "paleta_cores" not in ev["briefing"]:
         ev["briefing"]["paleta_cores"] = []
 
@@ -570,7 +575,7 @@ def toggle_restricao_alimentar(ev_id: str, tag: str, key: str) -> None:
     if not ev:
         return
     if "briefing" not in ev:
-        ev["briefing"] = dict(BRIEFING_DEFAULTS)
+        ev["briefing"] = _novo_briefing()
     if "restricoes_selecionadas" not in ev["briefing"]:
         ev["briefing"]["restricoes_selecionadas"] = []
 
@@ -600,7 +605,7 @@ def salvar_briefing_completo(ev_id: str, status: str = "Rascunho") -> bool:
     if not ev:
         return False
     if "briefing" not in ev:
-        ev["briefing"] = dict(BRIEFING_DEFAULTS)
+        ev["briefing"] = _novo_briefing()
 
     bf = ev["briefing"]
     
@@ -699,8 +704,17 @@ def ordenar_eventos_por_proximidade(eventos_dict: dict) -> list:
 def get_ev(dados: dict, ev_id: str) -> dict:
     return dados["eventos"][ev_id]
 
-def gerar_ev_id() -> str:
-    return "ev_" + "".join(random.choices(string.digits, k=6))
+def gerar_ev_id(eventos: dict = None) -> str:
+    existentes = set(eventos.keys()) if eventos else set()
+    while True:
+        ev_id = "ev_" + "".join(random.choices(string.digits, k=6))
+        if ev_id not in existentes:
+            return ev_id
+
+def sanitizar_nome_arquivo(nome: str) -> str:
+    s = str(nome or "evento").replace("&", "e").replace(" ", "_")
+    s = re.sub(r'[^A-Za-z0-9_\-À-ÿ]+', '_', s).strip('_')
+    return s or "evento"
 
 def gerar_senha(n: int = 6) -> str:
     return "".join(random.choices(string.ascii_lowercase + string.digits, k=n))
@@ -716,12 +730,14 @@ def obter_link_acesso(ev_id: str) -> str:
         pass
 
     try:
-        from streamlit.web.server.websocket_headers import _get_websocket_headers
-        headers = _get_websocket_headers()
+        headers = getattr(getattr(st, "context", None), "headers", None)
+        if not headers:
+            from streamlit.web.server.websocket_headers import _get_websocket_headers
+            headers = _get_websocket_headers()
         if headers:
-            host = headers.get("Host")
+            host = headers.get("Host") or headers.get("host")
             if host and "localhost" not in host and "127.0.0.1" not in host:
-                proto = headers.get("X-Forwarded-Proto", "https" if "streamlit.app" in host else "http")
+                proto = headers.get("X-Forwarded-Proto") or headers.get("x-forwarded-proto") or ("https" if "streamlit.app" in host else "http")
                 return f"{proto}://{host}/?ev={token}"
     except Exception:
         pass
@@ -755,7 +771,8 @@ def get_checklist_noivos(evento: dict) -> list:
     return evento.get("checklist_noivos", [])
 
 def get_briefing(evento: dict) -> dict:
-    bf = {**BRIEFING_DEFAULTS, **evento.get("briefing", {})}
+    bf = _novo_briefing()
+    bf.update(evento.get("briefing", {}))
     if "referencias_visuais" not in bf or not isinstance(bf["referencias_visuais"], list):
         bf["referencias_visuais"] = []
     if "pinterest_link" not in bf:
@@ -877,27 +894,36 @@ def salvar_lista_convidados(ev_id: str, lista: list) -> None:
     ev = st.session_state.dados["eventos"].get(ev_id)
     if ev:
         if "briefing" not in ev:
-            ev["briefing"] = dict(BRIEFING_DEFAULTS)
+            ev["briefing"] = _novo_briefing()
         ev["briefing"]["lista_convidados"] = lista
         st.session_state[f"bf_lista_convidados_{ev_id}"] = lista
         salvar_dados(st.session_state.dados)
 
 def bf_field(label: str, valor) -> None:
     val_str = str(valor) if pd.notna(valor) and valor is not None else ""
-    conteudo = val_str.strip() if val_str.strip() else "<em style='opacity:0.45;'>Não informado</em>"
+    conteudo = html.escape(val_str.strip()).replace("\n", "<br>") if val_str.strip() else "<em style='opacity:0.45;'>Não informado</em>"
     st.markdown(
-        f"<div class='bf-field'><div class='bf-label'>{label}</div>{conteudo}</div>",
+        f"<div class='bf-field'><div class='bf-label'>{html.escape(label)}</div>{conteudo}</div>",
         unsafe_allow_html=True,
     )
 
 def get_evento_atual():
     if "dados" not in st.session_state or st.session_state.dados is None:
         st.session_state.dados = carregar_dados()
-    if "evento_id" in st.session_state and st.session_state.evento_id:
-        return get_ev(st.session_state.dados, st.session_state.evento_id)
+    ev_id = st.session_state.get("evento_id")
+    if ev_id and ev_id in st.session_state.dados.get("eventos", {}):
+        return get_ev(st.session_state.dados, ev_id)
     return None
 
 def obter_nome_noivos_por_token(token: str) -> str:
+    # 0. Usa dados já carregados em sessão para evitar re-download do banco a cada rerun
+    try:
+        if "dados" in st.session_state and st.session_state.dados:
+            for ev in st.session_state.dados.get("eventos", {}).values():
+                if ev.get("link_token") == token:
+                    return ev.get("noivos", "")
+    except Exception:
+        pass
     # 1. Tenta carregar do Supabase sem chamar st.error
     if supabase_client:
         try:
@@ -953,19 +979,19 @@ def gerar_slug_token(noivos: str, eventos: dict) -> str:
 def calcular_dias_restantes_evento(evento: dict):
     """Retorna o número de dias restantes para o evento ou None se inválido."""
     data_str = evento.get("data")
-    if not data_str:
+    data_evento = parse_data_evento(data_str)
+    if data_evento is None:
         return None
     try:
-        from datetime import datetime
         try:
-            import pytz
-            fuso = pytz.timezone('America/Sao_Paulo')
-            hoje = datetime.now(fuso).date()
+            from zoneinfo import ZoneInfo
+            hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
         except Exception:
-            hoje = datetime.now().date()
-            
-        data_limpa = str(data_str).strip()
-        data_evento = datetime.strptime(data_limpa, "%d/%m/%Y").date()
+            try:
+                import pytz
+                hoje = datetime.now(pytz.timezone("America/Sao_Paulo")).date()
+            except Exception:
+                hoje = datetime.now().date()
         return (data_evento - hoje).days
     except Exception:
         return None

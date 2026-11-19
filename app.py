@@ -2,15 +2,16 @@ import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
 import os
+import json
+import html
 import shared
-import streamlit_antd_components as sac
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # PAGE CONFIG (DINÂMICO PARA PREVIEW DE NOIVOS)
 # ═══════════════════════════════════════════════════════════════════════════════
 noivos_nome = ""
 try:
-    ev_param = st.query_params.get("evento") or st.query_params.get("ev")
+    ev_param = st.query_params.get("evento") or st.query_params.get("ev") or st.query_params.get("token") or st.query_params.get("acesso")
     if ev_param:
         noivos_nome = shared.obter_nome_noivos_por_token(ev_param)
 except Exception:
@@ -721,7 +722,7 @@ if not st.session_state.logado:
         limparToken();
         const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
         window.history.replaceState({}, document.title, cleanUrl);
-    } else if (urlParams.has('ev') || urlParams.has('evento')) {
+    } else if (urlParams.has('ev') || urlParams.has('evento') || urlParams.has('token') || urlParams.has('acesso')) {
         // Se a URL contém o token de evento mas caiu aqui na tela de login, significa que o token é inválido
         // Limpamos o token salvo para evitar loop de redirecionamento infinito.
         limparToken();
@@ -782,15 +783,16 @@ if st.session_state.get("logado") and st.session_state.get("tipo_usuario") == "c
     try:
         _ev_id = st.session_state.get("evento_id")
         _token = st.session_state.dados["eventos"][_ev_id]["link_token"]
+        _token_js = json.dumps(_token)
         components.html(f"""
         <script>
         try {{
-            localStorage.setItem('at_ev_token', '{_token}');
+            localStorage.setItem('at_ev_token', {_token_js});
         }} catch(e) {{}}
         try {{
             const d = new Date();
             d.setTime(d.getTime() + (30*24*60*60*1000));
-            document.cookie = "at_ev_token={_token};expires=" + d.toUTCString() + ";path=/;SameSite=Lax;Secure";
+            document.cookie = "at_ev_token=" + encodeURIComponent({_token_js}) + ";expires=" + d.toUTCString() + ";path=/;SameSite=Lax;Secure";
         }} catch(e) {{}}
         </script>
         """, height=0, width=0)
@@ -805,145 +807,152 @@ with st.sidebar:
     if is_admin:
         lista_ev = shared.ordenar_eventos_por_proximidade(st.session_state.dados["eventos"])
         if not lista_ev:
-            lista_ev = list(st.session_state.dados["eventos"].keys())
+            lista_ev = list(st.session_state.dados.get("eventos", {}).keys())
 
-        if "sel_ev" not in st.session_state or st.session_state.sel_ev not in lista_ev:
-            st.session_state.sel_ev = lista_ev[0]
+        if not lista_ev:
+            st.warning("Nenhum evento cadastrado.")
+            st.session_state.evento_id = None
+            st.session_state.sel_ev = None
+        else:
+            if "sel_ev" not in st.session_state or st.session_state.sel_ev not in lista_ev:
+                st.session_state.sel_ev = lista_ev[0]
 
-        idx_sel = lista_ev.index(st.session_state.sel_ev) if st.session_state.sel_ev in lista_ev else 0
+            idx_sel = lista_ev.index(st.session_state.sel_ev) if st.session_state.sel_ev in lista_ev else 0
 
-        st.session_state.evento_id = st.selectbox(
-            "Evento Ativo",
-            lista_ev,
-            index=idx_sel,
-            format_func=lambda x: f"{st.session_state.dados['eventos'][x]['noivos']} ({st.session_state.dados['eventos'][x]['data']})" if st.session_state.dados['eventos'][x].get('data') else st.session_state.dados['eventos'][x]['noivos'],
-            key="sb_ev",
-        )
-        st.session_state.sel_ev = st.session_state.evento_id
-
-        # --- Renderização do Link de Cópia para o Admin ---
-        st.markdown("<hr style='opacity:.15; margin:14px 0;'>", unsafe_allow_html=True)
-        full_link = shared.obter_link_acesso(st.session_state.evento_id)
-        st.markdown("**🔗 Link de Acesso do Casal:**")
-
-        components.html(f"""
-        <style>
-          * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }}
-          body {{ background: transparent; }}
-          .link-container {{
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            background: #1E293B;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            padding: 10px 12px;
-          }}
-          .link-text {{
-            flex: 1;
-            color: #94A3B8;
-            font-family: monospace;
-            font-size: 12px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            user-select: all;
-          }}
-          .copy-btn {{
-            flex-shrink: 0;
-            background: #3B82F6;
-            color: #FFFFFF;
-            border: none;
-            border-radius: 6px;
-            padding: 6px 14px;
-            font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            white-space: nowrap;
-          }}
-          .copy-btn:hover {{ background: #2563EB; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59,130,246,0.4); }}
-          .copy-btn:active {{ transform: translateY(0); }}
-          .copy-btn.success {{ background: #10B981; box-shadow: 0 4px 12px rgba(16,185,129,0.4); }}
-          .copy-btn .icon {{ font-size: 14px; transition: all 0.3s; }}
-        </style>
-        <div class="link-container">
-          <span class="link-text" title="{full_link}">{full_link}</span>
-          <button class="copy-btn" id="copyBtn" onclick="copyLink()">
-            <span class="icon">📋</span>
-            <span id="btnText">Copiar</span>
-          </button>
-        </div>
-        <script>
-          function copyLink() {{
-            var link = "{full_link}";
-            if (navigator.clipboard && window.isSecureContext) {{
-              navigator.clipboard.writeText(link).then(showSuccess);
-            }} else {{
-              var el = document.createElement('textarea');
-              el.value = link;
-              document.body.appendChild(el);
-              el.select();
-              document.execCommand('copy');
-              document.body.removeChild(el);
-              showSuccess();
-            }}
-          }}
-          function showSuccess() {{
-            var btn = document.getElementById('copyBtn');
-            var txt = document.getElementById('btnText');
-            btn.classList.add('success');
-            btn.querySelector('.icon').textContent = '✅';
-            txt.textContent = 'Copiado!';
-            setTimeout(function() {{
-              btn.classList.remove('success');
-              btn.querySelector('.icon').textContent = '📋';
-              txt.textContent = 'Copiar';
-            }}, 2000);
-          }}
-        </script>
-        """, height=55)
-
-        if st.button("🔄 Gerar Novo Link Seguro", key="btn_revogar_link", use_container_width=True, help="Cancela o link anterior e gera uma nova chave exclusiva para este casal"):
-            ev_selecionado = st.session_state.dados["eventos"][st.session_state.evento_id]
-            novo_token = shared.gerar_slug_token(ev_selecionado.get("noivos", "evento"), st.session_state.dados["eventos"])
-            ev_selecionado["link_token"] = novo_token
-            shared.salvar_dados(st.session_state.dados)
-            st.toast("✅ Novo link seguro gerado com sucesso! O link anterior foi invalidado.")
-            st.rerun()
-
-        # --- Seções Extras do Administrador ---
-        st.markdown("<hr style='opacity:.15; margin:14px 0;'>", unsafe_allow_html=True)
-        with st.expander("✏️ Editar Título do Evento"):
-            ev_edit_id = st.selectbox(
-                "Selecione o evento para editar:",
+            st.session_state.evento_id = st.selectbox(
+                "Evento Ativo",
                 lista_ev,
-                index=lista_ev.index(st.session_state.evento_id) if st.session_state.evento_id in lista_ev else 0,
+                index=idx_sel,
                 format_func=lambda x: f"{st.session_state.dados['eventos'][x]['noivos']} ({st.session_state.dados['eventos'][x]['data']})" if st.session_state.dados['eventos'][x].get('data') else st.session_state.dados['eventos'][x]['noivos'],
-                key="sb_edit_ev_select"
+                key="sb_ev",
             )
-            ev_obj = st.session_state.dados["eventos"][ev_edit_id]
-            with st.form(f"form_editar_ev_{ev_edit_id}"):
-                novo_nome = st.text_input("Título do Evento (Noivos / Anfitrião)", value=ev_obj.get("noivos", ""))
-                nova_dt = st.text_input("Data do Evento", value=ev_obj.get("data", ""), placeholder="DD/MM/AAAA")
-                if st.form_submit_button("💾 Salvar Alterações", type="primary", use_container_width=True):
-                    if novo_nome.strip():
-                        ev_obj["noivos"] = novo_nome.strip()
-                        if nova_dt.strip():
-                            data_limpa = "".join(filter(str.isdigit, nova_dt))
-                            if len(data_limpa) == 8:
-                                nova_dt = f"{data_limpa[:2]}/{data_limpa[2:4]}/{data_limpa[4:]}"
-                            elif len(data_limpa) == 6:
-                                nova_dt = f"{data_limpa[:2]}/{data_limpa[2:4]}/20{data_limpa[4:]}"
-                            ev_obj["data"] = nova_dt.strip()
-                        shared.salvar_dados(st.session_state.dados)
-                        st.toast("✅ Evento atualizado com sucesso!", icon="🎉")
-                        st.rerun()
-                    else:
-                        st.warning("O título do evento não pode ficar vazio.")
+            st.session_state.sel_ev = st.session_state.evento_id
+
+            # --- Renderização do Link de Cópia para o Admin ---
+            st.markdown("<hr style='opacity:.15; margin:14px 0;'>", unsafe_allow_html=True)
+            full_link = shared.obter_link_acesso(st.session_state.evento_id)
+            full_link_html = html.escape(full_link, quote=True)
+            full_link_js = json.dumps(full_link)
+            st.markdown("**🔗 Link de Acesso do Casal:**")
+
+            components.html(f"""
+            <style>
+              * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }}
+              body {{ background: transparent; }}
+              .link-container {{
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                background: #1E293B;
+                border: 1px solid #334155;
+                border-radius: 8px;
+                padding: 10px 12px;
+              }}
+              .link-text {{
+                flex: 1;
+                color: #94A3B8;
+                font-family: monospace;
+                font-size: 12px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                user-select: all;
+              }}
+              .copy-btn {{
+                flex-shrink: 0;
+                background: #3B82F6;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.2s ease;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                white-space: nowrap;
+              }}
+              .copy-btn:hover {{ background: #2563EB; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59,130,246,0.4); }}
+              .copy-btn:active {{ transform: translateY(0); }}
+              .copy-btn.success {{ background: #10B981; box-shadow: 0 4px 12px rgba(16,185,129,0.4); }}
+              .copy-btn .icon {{ font-size: 14px; transition: all 0.3s; }}
+            </style>
+            <div class="link-container">
+              <span class="link-text" title="{full_link_html}">{full_link_html}</span>
+              <button class="copy-btn" id="copyBtn" onclick="copyLink()">
+                <span class="icon">📋</span>
+                <span id="btnText">Copiar</span>
+              </button>
+            </div>
+            <script>
+              function copyLink() {{
+                var link = {full_link_js};
+                if (navigator.clipboard && window.isSecureContext) {{
+                  navigator.clipboard.writeText(link).then(showSuccess);
+                }} else {{
+                  var el = document.createElement('textarea');
+                  el.value = link;
+                  document.body.appendChild(el);
+                  el.select();
+                  document.execCommand('copy');
+                  document.body.removeChild(el);
+                  showSuccess();
+                }}
+              }}
+              function showSuccess() {{
+                var btn = document.getElementById('copyBtn');
+                var txt = document.getElementById('btnText');
+                btn.classList.add('success');
+                btn.querySelector('.icon').textContent = '✅';
+                txt.textContent = 'Copiado!';
+                setTimeout(function() {{
+                  btn.classList.remove('success');
+                  btn.querySelector('.icon').textContent = '📋';
+                  txt.textContent = 'Copiar';
+                }}, 2000);
+              }}
+            </script>
+            """, height=55)
+
+            if st.button("🔄 Gerar Novo Link Seguro", key="btn_revogar_link", use_container_width=True, help="Cancela o link anterior e gera uma nova chave exclusiva para este casal"):
+                ev_selecionado = st.session_state.dados["eventos"][st.session_state.evento_id]
+                novo_token = shared.gerar_slug_token(ev_selecionado.get("noivos", "evento"), st.session_state.dados["eventos"])
+                ev_selecionado["link_token"] = novo_token
+                shared.salvar_dados(st.session_state.dados)
+                st.toast("✅ Novo link seguro gerado com sucesso! O link anterior foi invalidado.")
+                st.rerun()
+
+            # --- Seções Extras do Administrador ---
+            st.markdown("<hr style='opacity:.15; margin:14px 0;'>", unsafe_allow_html=True)
+            with st.expander("✏️ Editar Título do Evento"):
+                ev_edit_id = st.selectbox(
+                    "Selecione o evento para editar:",
+                    lista_ev,
+                    index=lista_ev.index(st.session_state.evento_id) if st.session_state.evento_id in lista_ev else 0,
+                    format_func=lambda x: f"{st.session_state.dados['eventos'][x]['noivos']} ({st.session_state.dados['eventos'][x]['data']})" if st.session_state.dados['eventos'][x].get('data') else st.session_state.dados['eventos'][x]['noivos'],
+                    key="sb_edit_ev_select"
+                )
+                ev_obj = st.session_state.dados["eventos"][ev_edit_id]
+                with st.form(f"form_editar_ev_{ev_edit_id}"):
+                    novo_nome = st.text_input("Título do Evento (Noivos / Anfitrião)", value=ev_obj.get("noivos", ""))
+                    nova_dt = st.text_input("Data do Evento", value=ev_obj.get("data", ""), placeholder="DD/MM/AAAA")
+                    if st.form_submit_button("💾 Salvar Alterações", type="primary", use_container_width=True):
+                        if novo_nome.strip():
+                            ev_obj["noivos"] = novo_nome.strip()
+                            if nova_dt.strip():
+                                data_limpa = "".join(filter(str.isdigit, nova_dt))
+                                if len(data_limpa) == 8:
+                                    nova_dt = f"{data_limpa[:2]}/{data_limpa[2:4]}/{data_limpa[4:]}"
+                                elif len(data_limpa) == 6:
+                                    nova_dt = f"{data_limpa[:2]}/{data_limpa[2:4]}/20{data_limpa[4:]}"
+                                ev_obj["data"] = nova_dt.strip()
+                            shared.salvar_dados(st.session_state.dados)
+                            st.toast("✅ Evento atualizado com sucesso!", icon="🎉")
+                            st.rerun()
+                        else:
+                            st.warning("O título do evento não pode ficar vazio.")
 
         with st.expander("➕ Criar Novo Evento"):
             with st.form("form_criar_ev", clear_on_submit=True):
@@ -961,7 +970,7 @@ with st.sidebar:
                     elif len(data_limpa) == 6:
                         ne_data = f"{data_limpa[:2]}/{data_limpa[2:4]}/20{data_limpa[4:]}"
 
-                    ev_id = shared.gerar_ev_id()
+                    ev_id = shared.gerar_ev_id(st.session_state.dados.get("eventos"))
                     novo_ev = shared._novo_evento(ne_noivos, ne_data)
                     novo_ev["link_token"] = shared.gerar_slug_token(ne_noivos, st.session_state.dados["eventos"])
                     
@@ -1011,9 +1020,12 @@ with st.sidebar:
                         st.warning("Marque a confirmação.")
 
     else:
-        ev_cli = shared.get_ev(st.session_state.dados, st.session_state.evento_id)
-        st.markdown(f"**{ev_cli['noivos']}**")
-        st.markdown(f"<div style='display:flex; align-items:center; gap:6px; color:#FFFFFF;'>{shared.ICON_CALENDARIO} {ev_cli['data']}</div>", unsafe_allow_html=True)
+        ev_cli = shared.get_evento_atual()
+        if ev_cli:
+            st.markdown(f"**{ev_cli['noivos']}**")
+            st.markdown(f"<div style='display:flex; align-items:center; gap:6px; color:#FFFFFF;'>{shared.ICON_CALENDARIO} {html.escape(str(ev_cli.get('data', '')))}</div>", unsafe_allow_html=True)
+        else:
+            st.warning("Evento não encontrado. Faça login novamente.")
 
     # --- Botão de Logout comum para ambos ---
     st.markdown("<hr style='opacity:.15; margin:14px 0;'>", unsafe_allow_html=True)
@@ -1042,7 +1054,7 @@ if is_admin:
 lista_paginas.extend([pag_noivos, pag_fornecedores, pag_roteiro])
 
 # O título da chave vira o cabeçalho fixo no topo absoluto do menu lateral!
-tipo_exibicao = "Noivos" if st.session_state.tipo_usuario == "cliente" else st.session_state.tipo_usuario.upper()
+tipo_exibicao = "Noivos" if st.session_state.tipo_usuario == "cliente" else (st.session_state.tipo_usuario or "").upper()
 secao_titulo = f"AT Cerimonial ({tipo_exibicao})"
 menu_com_secao = {
     secao_titulo: lista_paginas

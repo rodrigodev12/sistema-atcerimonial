@@ -1,7 +1,22 @@
+import html
 import streamlit as st
 import pandas as pd
 import secrets
 import shared
+
+def _extrair_convidados_df(df: pd.DataFrame) -> list:
+    """Converte o DataFrame editado de convidados para a lista padronizada."""
+    itens = []
+    for r in df.to_dict("records"):
+        nm = str(r.get("Nome") or "").strip()
+        if nm and nm.lower() != "nan":
+            itens.append({
+                "id": str(r.get("ID") or secrets.token_hex(4)),
+                "nome": nm,
+                "contato": shared.formatar_telefone(str(r.get("Contato") or "")),
+                "categoria": "Criança" if str(r.get("Categoria") or "").strip() == "Criança" else "Adulto"
+            })
+    return itens
 
 evento_atual = shared.get_evento_atual()
 if not evento_atual:
@@ -177,10 +192,11 @@ if can_edit:
             for idx, ref in enumerate(referencias):
                 col = cols[idx % 3]
                 with col:
+                    ref_nome_esc = html.escape(str(ref.get("nome", "Inspiração")))
                     st.markdown(f"""
                     <div class="ref-card">
-                        <img src="{ref['data_url']}" class="ref-card-img" alt="{ref.get('nome', 'Inspiração')}">
-                        <div class="ref-card-title" title="{ref.get('nome', '')}">{ref.get('nome', 'Inspiração')}</div>
+                        <img src="{ref['data_url']}" class="ref-card-img" alt="{ref_nome_esc}">
+                        <div class="ref-card-title" title="{ref_nome_esc}">{ref_nome_esc}</div>
                         <div class="ref-card-meta">{ref.get('tamanho', 0)//1024} KB</div>
                     </div>
                     """, unsafe_allow_html=True)
@@ -255,12 +271,14 @@ if can_edit:
                 with col_c:
                     c_card, c_del = st.columns([3, 1])
                     with c_card:
+                        cor_nome_esc = html.escape(str(cor.get('nome') or cor['hex']))
+                        cor_hex_esc = html.escape(str(cor['hex']))
                         st.markdown(f"""
                         <div style="display: flex; align-items: center; gap: 8px; background: #FFFFFF; padding: 6px 10px; border-radius: 8px; border: 1px solid #E2E8F0; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
-                            <div style="width: 22px; height: 22px; border-radius: 50%; background: {cor['hex']}; border: 1.5px solid rgba(0,0,0,0.15); flex-shrink: 0;"></div>
+                            <div style="width: 22px; height: 22px; border-radius: 50%; background: {cor_hex_esc}; border: 1.5px solid rgba(0,0,0,0.15); flex-shrink: 0;"></div>
                             <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                <div style="font-weight: 600; font-size: 0.82rem; color: #1E293B; line-height: 1.2;">{cor.get('nome') or cor['hex']}</div>
-                                <div style="font-size: 0.72rem; color: #64748B;">{cor['hex']}</div>
+                                <div style="font-weight: 600; font-size: 0.82rem; color: #1E293B; line-height: 1.2;">{cor_nome_esc}</div>
+                                <div style="font-size: 0.72rem; color: #64748B;">{cor_hex_esc}</div>
                             </div>
                         </div>
                         """, unsafe_allow_html=True)
@@ -338,6 +356,11 @@ if can_edit:
         </div>
         """, unsafe_allow_html=True)
 
+        ev_id = st.session_state.evento_id
+        sync_key = f"_sync_convidados_{ev_id}"
+        if sync_key in st.session_state:
+            st.session_state[f"bf_convidados_{ev_id}"] = st.session_state.pop(sync_key)
+
         try:
             convidados_val = int(briefing.get("convidados") or 0)
             if convidados_val < 0:
@@ -351,10 +374,10 @@ if can_edit:
             max_value=10000,
             value=convidados_val,
             step=1,
-            key=f"bf_convidados_{st.session_state.evento_id}",
+            key=f"bf_convidados_{ev_id}",
             help="Use os botões + e - ou digite o número previsto de convidados.",
             on_change=shared.update_briefing_field,
-            args=(st.session_state.evento_id, "convidados", f"bf_convidados_{st.session_state.evento_id}")
+            args=(ev_id, "convidados", f"bf_convidados_{ev_id}")
         )
 
         st.markdown("<div style='margin-bottom: 12px;'></div>", unsafe_allow_html=True)
@@ -362,7 +385,6 @@ if can_edit:
         # ───────────────────────────────────────────────────────────────────────
         # LISTA NOMINAL DE CONVIDADOS COM AUTOMAÇÃO E DISCRIMINAÇÃO ADULTO / CRIANÇA
         # ───────────────────────────────────────────────────────────────────────
-        ev_id = st.session_state.evento_id
         lista_key = f"bf_lista_convidados_{ev_id}"
         if lista_key not in st.session_state:
             st.session_state[lista_key] = list(briefing.get("lista_convidados", []))
@@ -412,8 +434,9 @@ if can_edit:
             if tot_lista > 0 and tot_lista != convidados_val:
                 st.markdown("<div style='height: 2px;'></div>", unsafe_allow_html=True)
                 if st.button(f"🔄 Sincronizar estimativa ({tot_lista})", key=f"btn_sync_est_{ev_id}", help="Copia o total da lista nominal para o campo 'Número estimado de convidados'", use_container_width=True):
-                    st.session_state[f"bf_convidados_{ev_id}"] = tot_lista
-                    shared.update_briefing_field(ev_id, "convidados", f"bf_convidados_{ev_id}")
+                    evento_atual.setdefault("briefing", {})["convidados"] = tot_lista
+                    shared.salvar_dados(st.session_state.dados)
+                    st.session_state[f"_sync_convidados_{ev_id}"] = tot_lista
                     st.toast(f"Estimativa atualizada para {tot_lista} convidados!", icon="👥")
                     st.rerun()
             elif tot_lista > 0:
@@ -468,8 +491,9 @@ if can_edit:
                         
                         shared.salvar_lista_convidados(ev_id, lista_final)
                         if sync_auto:
-                            st.session_state[f"bf_convidados_{ev_id}"] = len(lista_final)
-                            shared.update_briefing_field(ev_id, "convidados", f"bf_convidados_{ev_id}")
+                            evento_atual.setdefault("briefing", {})["convidados"] = len(lista_final)
+                            shared.salvar_dados(st.session_state.dados)
+                            st.session_state[f"_sync_convidados_{ev_id}"] = len(lista_final)
                         
                         n_ad = sum(1 for c in novos if c.get("categoria") == "Adulto")
                         n_cr = sum(1 for c in novos if c.get("categoria") == "Criança")
@@ -481,15 +505,17 @@ if can_edit:
                     st.warning("Por favor, cole um texto com nomes de convidados antes de processar.")
 
         with tab_manual:
-            c_in1, c_in2, c_in3 = st.columns([2, 1.4, 1.2])
-            with c_in1:
-                man_nome = st.text_input("Nome do Convidado *", placeholder="Ex: Juliana Moreira", key=f"man_nome_{ev_id}")
-            with c_in2:
-                man_contato = st.text_input("Contato / Telefone", placeholder="Ex: (27) 99888-1234", key=f"man_contato_{ev_id}")
-            with c_in3:
-                man_cat = st.selectbox("Classificação", ["Adulto", "Criança"], key=f"man_cat_{ev_id}")
-            
-            if st.button("➕ Inserir Convidado", type="secondary", key=f"btn_add_man_{ev_id}"):
+            with st.form(f"form_add_man_{ev_id}", clear_on_submit=True):
+                c_in1, c_in2, c_in3 = st.columns([2, 1.4, 1.2])
+                with c_in1:
+                    man_nome = st.text_input("Nome do Convidado *", placeholder="Ex: Juliana Moreira")
+                with c_in2:
+                    man_contato = st.text_input("Contato / Telefone", placeholder="Ex: (27) 99888-1234")
+                with c_in3:
+                    man_cat = st.selectbox("Classificação", ["Adulto", "Criança"])
+                add_man_ok = st.form_submit_button("➕ Inserir Convidado", type="secondary")
+
+            if add_man_ok:
                 if man_nome.strip():
                     item = {
                         "id": secrets.token_hex(4),
@@ -510,7 +536,10 @@ if can_edit:
                 Envie uma planilha com colunas como <b>Nome</b>, <b>Telefone/Contato</b> e <b>Categoria/Tipo</b>.
             </p>
             """, unsafe_allow_html=True)
-            arq_up = st.file_uploader("Selecione o arquivo CSV ou Excel", type=["csv", "xlsx", "xls"], key=f"up_arq_guests_{ev_id}")
+            arq_cnt_key = f"up_arq_guests_cnt_{ev_id}"
+            if arq_cnt_key not in st.session_state:
+                st.session_state[arq_cnt_key] = 0
+            arq_up = st.file_uploader("Selecione o arquivo CSV ou Excel", type=["csv", "xlsx", "xls"], key=f"up_arq_guests_{ev_id}_{st.session_state[arq_cnt_key]}")
             if arq_up is not None:
                 try:
                     if arq_up.name.endswith(".csv"):
@@ -539,15 +568,16 @@ if can_edit:
                     if st.button("📥 Importar Dados da Planilha", type="primary", key=f"btn_import_file_exec_{ev_id}"):
                         novos_arq = []
                         for _, row in df_up.iterrows():
-                            val_nome = str(row[sel_col_nome] or "").strip()
+                            raw_nome = row[sel_col_nome]
+                            val_nome = str(raw_nome).strip() if pd.notna(raw_nome) else ""
                             if not val_nome or val_nome.lower() == "nan":
                                 continue
                             val_tel = ""
-                            if sel_col_tel != "(Nenhuma)":
-                                val_tel = shared.formatar_telefone(str(row[sel_col_tel] or ""))
+                            if sel_col_tel != "(Nenhuma)" and pd.notna(row[sel_col_tel]):
+                                val_tel = shared.formatar_telefone(str(row[sel_col_tel]))
                             val_cat = "Adulto"
-                            if sel_col_cat != "(Nenhuma)":
-                                cat_txt = str(row[sel_col_cat] or "").lower()
+                            if sel_col_cat != "(Nenhuma)" and pd.notna(row[sel_col_cat]):
+                                cat_txt = str(row[sel_col_cat]).lower()
                                 if any(k in cat_txt for k in ["crian", "infantil", "kid", "filh", "beb"]):
                                     val_cat = "Criança"
                             novos_arq.append({
@@ -559,6 +589,7 @@ if can_edit:
                         if novos_arq:
                             lista_final = lista_convidados + novos_arq
                             shared.salvar_lista_convidados(ev_id, lista_final)
+                            st.session_state[arq_cnt_key] += 1
                             st.toast(f"✅ {len(novos_arq)} convidados importados da planilha!", icon="🎉")
                             st.rerun()
                 except Exception as e:
@@ -601,16 +632,7 @@ if can_edit:
             ca1, ca2, ca3 = st.columns([1.5, 1.2, 1.2])
             with ca1:
                 if st.button("💾 Salvar Alterações da Tabela", key=f"btn_save_tbl_{ev_id}", use_container_width=True):
-                    itens_atualizados = []
-                    for r in edited_df.to_dict("records"):
-                        nm = str(r.get("Nome") or "").strip()
-                        if nm and nm.lower() != "nan":
-                            itens_atualizados.append({
-                                "id": str(r.get("ID") or secrets.token_hex(4)),
-                                "nome": nm,
-                                "contato": shared.formatar_telefone(str(r.get("Contato") or "")),
-                                "categoria": "Criança" if str(r.get("Categoria") or "").strip() == "Criança" else "Adulto"
-                            })
+                    itens_atualizados = _extrair_convidados_df(edited_df)
                     shared.salvar_lista_convidados(ev_id, itens_atualizados)
                     st.toast("Tabela de convidados salva com sucesso!", icon="✅")
                     st.rerun()
@@ -657,33 +679,13 @@ if can_edit:
         with col_b2:
             if st.button("💾 Salvar Rascunho", key=f"btn_save_p2_{st.session_state.evento_id}", use_container_width=True):
                 if lista_convidados and "edited_df" in locals():
-                    itens_atualizados = []
-                    for r in edited_df.to_dict("records"):
-                        nm = str(r.get("Nome") or "").strip()
-                        if nm and nm.lower() != "nan":
-                            itens_atualizados.append({
-                                "id": str(r.get("ID") or secrets.token_hex(4)),
-                                "nome": nm,
-                                "contato": shared.formatar_telefone(str(r.get("Contato") or "")),
-                                "categoria": "Criança" if str(r.get("Categoria") or "").strip() == "Criança" else "Adulto"
-                            })
-                    shared.salvar_lista_convidados(ev_id, itens_atualizados)
+                    shared.salvar_lista_convidados(ev_id, _extrair_convidados_df(edited_df))
                 shared.salvar_briefing_completo(st.session_state.evento_id, status="Rascunho")
                 st.rerun()
         with col_b3:
             if st.button("Avançar para Passo 3: Buffet e Música ➡️", type="primary", key=f"btn_next_p2_{st.session_state.evento_id}", use_container_width=True):
                 if lista_convidados and "edited_df" in locals():
-                    itens_atualizados = []
-                    for r in edited_df.to_dict("records"):
-                        nm = str(r.get("Nome") or "").strip()
-                        if nm and nm.lower() != "nan":
-                            itens_atualizados.append({
-                                "id": str(r.get("ID") or secrets.token_hex(4)),
-                                "nome": nm,
-                                "contato": shared.formatar_telefone(str(r.get("Contato") or "")),
-                                "categoria": "Criança" if str(r.get("Categoria") or "").strip() == "Criança" else "Adulto"
-                            })
-                    shared.salvar_lista_convidados(ev_id, itens_atualizados)
+                    shared.salvar_lista_convidados(ev_id, _extrair_convidados_df(edited_df))
                 shared.salvar_briefing_completo(st.session_state.evento_id, status="Rascunho")
                 st.session_state[step_key] = 3
                 st.rerun()
@@ -789,10 +791,11 @@ else:
             for idx, ref in enumerate(referencias):
                 col = cols[idx % 3]
                 with col:
+                    ref_nome_esc = html.escape(str(ref.get("nome", "Inspiração")))
                     st.markdown(f"""
                     <div class="ref-card">
-                        <img src="{ref['data_url']}" class="ref-card-img" alt="{ref.get('nome', 'Inspiração')}">
-                        <div class="ref-card-title" title="{ref.get('nome', '')}">{ref.get('nome', 'Inspiração')}</div>
+                        <img src="{ref['data_url']}" class="ref-card-img" alt="{ref_nome_esc}">
+                        <div class="ref-card-title" title="{ref_nome_esc}">{ref_nome_esc}</div>
                     </div>
                     """, unsafe_allow_html=True)
                     if st.button("🔍 Ver ampliada", key=f"btn_ver_ro_{ref['id']}", use_container_width=True):
@@ -883,7 +886,7 @@ else:
             st.markdown(f"<div style='margin-bottom:6px;'>{chips_html}</div>", unsafe_allow_html=True)
         
         if obs_alim:
-            st.markdown(f"<div style='font-size:0.9rem; color:#334155; margin-bottom: 8px;'>{obs_alim}</div>", unsafe_allow_html=True)
+            st.markdown(f"<div style='font-size:0.9rem; color:#334155; margin-bottom: 8px;'>{html.escape(obs_alim)}</div>", unsafe_allow_html=True)
         elif not restricoes_atuais:
             st.markdown("<em style='opacity:0.45; display:block; margin-bottom: 8px;'>Não informado</em>", unsafe_allow_html=True)
 

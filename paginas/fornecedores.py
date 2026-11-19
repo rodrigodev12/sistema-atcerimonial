@@ -1,3 +1,4 @@
+import html
 import unicodedata
 import streamlit as st
 import pandas as pd
@@ -97,7 +98,7 @@ with st.expander(f"📲 Central de Avisos WhatsApp — Contagem Regressiva ({dia
             s_resp = item_f.get("RESPONSÁVEL", "")
             s_tel = item_f.get("CEL/TEL", "")
             s_st = item_f.get("STATUS", "Orçando")
-            s_cor = STATUS_CORES.get(s_st, {"bg": "#F8FAFC", "text": "#334155", "border": "#CBD5E1", "emoji": "❔"}) if 'STATUS_CORES' in locals() else {"bg": "#F8FAFC", "text": "#334155", "border": "#CBD5E1", "emoji": "⚪"}
+            s_cor = STATUS_CORES.get(s_st, {"bg": "#F8FAFC", "text": "#334155", "border": "#CBD5E1", "emoji": "⚪"})
 
             c_f_info, c_f_st, c_f_act = st.columns([3.2, 1.3, 1.5])
             with c_f_info:
@@ -169,31 +170,21 @@ with cf2:
     busca = st.text_input("Buscar setor / empresa", placeholder="Digite…", key="busca_forn")
 
 # Monta DataFrame completo
-df_full = pd.DataFrame(evento_atual["fornecedores"])
+df_full = pd.DataFrame(evento_atual.get("fornecedores", []))
 df_view = df_full.copy()
 
-if filtro != "Todos":
-    df_view = df_view[df_view["STATUS"] == filtro]
-if busca:
-    df_view = df_view[
-        df_view["SETOR"].str.contains(busca, case=False, na=False) |
-        df_view["EMPRESA"].str.contains(busca, case=False, na=False)
-    ]
+if not df_view.empty:
+    if filtro != "Todos":
+        df_view = df_view[df_view["STATUS"] == filtro]
+    if busca:
+        df_view = df_view[
+            df_view["SETOR"].str.contains(busca, case=False, na=False) |
+            df_view["EMPRESA"].str.contains(busca, case=False, na=False)
+        ]
 
-# Ordena os fornecedores em ordem alfabética de A a Z pelo nome do Setor
-if not df_view.empty and "SETOR" in df_view.columns:
-    df_view = df_view.sort_values(by="SETOR", key=lambda col: col.map(_sort_key))
-
-# ── Mapeamento de cores por status ────────────────────────────────────────
-STATUS_CORES = {
-    "Orçando":                                     {"bg": "#FEE2E2", "text": "#991B1B", "border": "#FECACA",  "emoji": "🔴"},
-    "Dados enviados":                               {"bg": "#DBEAFE", "text": "#1E40AF", "border": "#BFDBFE",  "emoji": "🔵"},
-    "Contrato recebido":                            {"bg": "#FEF3C7", "text": "#92400E", "border": "#FDE68A",  "emoji": "🟡"},
-    "Análise concluída / liberado para assinatura": {"bg": "#F3E8FF", "text": "#6B21A8", "border": "#E9D5FF",  "emoji": "🟣"},
-    "Aguardando assinatura do CONTRATADO":          {"bg": "#ECFEFF", "text": "#155E75", "border": "#A5F3FC",  "emoji": "🩵"},
-    "CONTRATADO":                                   {"bg": "#D1FAE5", "text": "#065F46", "border": "#6EE7B7",  "emoji": "🟢"},
-    "Não haverá":                                   {"bg": "#F1F5F9", "text": "#475569", "border": "#CBD5E1",  "emoji": "⚪"},
-}
+    # Ordena os fornecedores em ordem alfabética de A a Z pelo nome do Setor
+    if not df_view.empty and "SETOR" in df_view.columns:
+        df_view = df_view.sort_values(by="SETOR", key=lambda col: col.map(_sort_key))
 
 # ── Legenda de cores ───────────────────────────────────────────────────────
 badges_html = " ".join([
@@ -265,18 +256,19 @@ for forn in df_view.to_dict("records"):
 
         with tab_dados:
             if can_edit:
-                with st.form(key=f"form_forn_{setor}_{st.session_state.evento_id}"):
+                ev_id = st.session_state.evento_id
+                with st.form(key=f"form_forn_{setor}_{ev_id}"):
                     c1, c2 = st.columns(2)
                     with c1:
-                        nova_empresa = st.text_input("🏢 Empresa",     value=empresa, key=f"emp_{setor}")
-                        novo_resp    = st.text_input("👤 Responsável", value=resp,    key=f"resp_{setor}")
-                        novo_tel     = st.text_input("📞 Cel/Tel",     value=tel,     key=f"tel_{setor}")
-                        novo_insta   = st.text_input("📸 Instagram",   value=insta,   key=f"ig_{setor}")
+                        nova_empresa = st.text_input("🏢 Empresa",     value=empresa, key=f"emp_{setor}_{ev_id}")
+                        novo_resp    = st.text_input("👤 Responsável", value=resp,    key=f"resp_{setor}_{ev_id}")
+                        novo_tel     = st.text_input("📞 Cel/Tel",     value=tel,     key=f"tel_{setor}_{ev_id}")
+                        novo_insta   = st.text_input("📸 Instagram",   value=insta,   key=f"ig_{setor}_{ev_id}")
                     with c2:
                         novo_status = st.selectbox(
                             "📌 Status", shared.STATUS_OPCOES,
                             index=shared.STATUS_OPCOES.index(status) if status in shared.STATUS_OPCOES else 0,
-                            key=f"st_{setor}"
+                            key=f"st_{setor}_{ev_id}"
                         )
                         try:
                             val_atual = float(forn.get("VALOR CONTRATO", 0) or 0)
@@ -284,7 +276,7 @@ for forn in df_view.to_dict("records"):
                             val_atual = 0.0
                         novo_val = st.number_input(
                             "💰 Valor Contrato (R$)", min_value=0.0, value=val_atual,
-                            format="%.2f", step=100.0, key=f"val_{setor}"
+                            format="%.2f", step=100.0, key=f"val_{setor}_{ev_id}"
                         )
                         try:
                             he_atual = float(forn.get("HORA EXTRA", 0) or 0)
@@ -292,12 +284,12 @@ for forn in df_view.to_dict("records"):
                             he_atual = 0.0
                         nova_he = st.number_input(
                             "⏱️ Hora Extra (R$)", min_value=0.0, value=he_atual,
-                            format="%.2f", step=50.0, key=f"he_{setor}"
+                            format="%.2f", step=50.0, key=f"he_{setor}_{ev_id}"
                         )
                         nova_obs = st.text_area(
                             "📝 Observação",
                             value=forn.get("OBSERVAÇÃO", "") or "",
-                            height=80, key=f"obs_{setor}"
+                            height=80, key=f"obs_{setor}_{ev_id}"
                         )
                     if st.form_submit_button("💾 Salvar Dados", type="primary", use_container_width=True):
                         item = fornecedores_dict.get(setor, {})
@@ -339,8 +331,8 @@ for forn in df_view.to_dict("records"):
                                 📲 Automação WhatsApp — Aviso de Contagem Regressiva
                             </div>
                             <div style="font-size: 0.80rem; color: #475569; margin-top: 3px;">
-                                ⏳ <strong>{dias_txt}</strong> para o evento ({data_evento_str or 'Data a definir'}) &nbsp;•&nbsp; 
-                                📞 WhatsApp: <strong style="color: #166534;">{tel}</strong>
+                                ⏳ <strong>{html.escape(str(dias_txt))}</strong> para o evento ({html.escape(str(data_evento_str or 'Data a definir'))}) &nbsp;•&nbsp; 
+                                📞 WhatsApp: <strong style="color: #166534;">{html.escape(str(tel))}</strong>
                             </div>
                         </div>
                     </div>
@@ -374,7 +366,7 @@ for forn in df_view.to_dict("records"):
                         "Mensagem pronta (você pode personalizar livremente antes de enviar):",
                         value=msg_gerada,
                         height=160,
-                        key=f"txt_msg_forn_{setor}_{st.session_state.evento_id}"
+                        key=f"txt_msg_forn_{setor}_{st.session_state.evento_id}_{chave_mod}"
                     )
 
                     link_wa_btn = shared.gerar_link_whatsapp(tel, msg_final)
@@ -398,7 +390,7 @@ for forn in df_view.to_dict("records"):
         with tab_fotos:
             st.markdown(f"""
             <div style="margin-bottom: 8px;">
-                <span style="font-weight: 600; font-size: 0.92rem; color: #0F172A;">Galeria de Trabalhos & Portfólio — {setor}</span>
+                <span style="font-weight: 600; font-size: 0.92rem; color: #0F172A;">Galeria de Trabalhos & Portfólio — {html.escape(str(setor))}</span>
                 <p style="font-size: 0.82rem; color: #64748B; margin: 2px 0 10px 0;">
                     Adicione fotos do trabalho deste fornecedor para exposição e acompanhamento do estilo e qualidade.
                 </p>
@@ -406,11 +398,14 @@ for forn in df_view.to_dict("records"):
             """, unsafe_allow_html=True)
 
             if can_edit:
+                foto_cnt_key = f"up_fotos_cnt_{setor}_{st.session_state.evento_id}"
+                if foto_cnt_key not in st.session_state:
+                    st.session_state[foto_cnt_key] = 0
                 novas_fotos = st.file_uploader(
                     f"📸 Adicionar fotos ({setor})",
                     type=["jpg", "jpeg", "png", "webp"],
                     accept_multiple_files=True,
-                    key=f"up_fotos_{setor}_{st.session_state.evento_id}",
+                    key=f"up_fotos_{setor}_{st.session_state.evento_id}_{st.session_state[foto_cnt_key]}",
                     help="Arraste ou selecione imagens dos trabalhos realizados."
                 )
                 if novas_fotos:
@@ -425,20 +420,24 @@ for forn in df_view.to_dict("records"):
                             item["fotos"].append(ref)
                             hashes_existentes.add(ref["hash"])
                             adicionadas += 1
+                    st.session_state[foto_cnt_key] += 1
                     if adicionadas > 0:
                         shared.salvar_dados(st.session_state.dados)
                         st.toast(f"✅ {adicionadas} foto(s) adicionada(s) ao portfólio!", icon="📸")
-                        st.rerun()
+                    else:
+                        st.toast("ℹ️ As fotos enviadas já estavam cadastradas.", icon="ℹ️")
+                    st.rerun()
 
             if fotos:
                 cols_grid = st.columns(3)
                 for idx_f, f_item in enumerate(fotos):
                     with cols_grid[idx_f % 3]:
+                        f_nome_esc = html.escape(str(f_item.get("nome", "Foto")))
                         st.markdown(f"""
                         <div class="forn-card-foto">
-                            <img src="{f_item['data_url']}" alt="{f_item.get('nome', 'Foto')}">
-                            <div style="font-size: 0.76rem; font-weight: 600; color: #1E293B; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{f_item.get('nome', '')}">
-                                {f_item.get('nome', 'Foto')}
+                            <img src="{f_item['data_url']}" alt="{f_nome_esc}">
+                            <div style="font-size: 0.76rem; font-weight: 600; color: #1E293B; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{f_nome_esc}">
+                                {f_nome_esc}
                             </div>
                         </div>
                         """, unsafe_allow_html=True)
@@ -460,7 +459,7 @@ for forn in df_view.to_dict("records"):
         with tab_docs:
             st.markdown(f"""
             <div style="margin-bottom: 8px;">
-                <span style="font-weight: 600; font-size: 0.92rem; color: #0F172A;">📁 Pasta de Contrato & Recibos — {setor}</span>
+                <span style="font-weight: 600; font-size: 0.92rem; color: #0F172A;">📁 Pasta de Contrato & Recibos — {html.escape(str(setor))}</span>
                 <p style="font-size: 0.82rem; color: #64748B; margin: 2px 0 10px 0;">
                     Armazene com segurança o contrato de prestação de serviços, recibos de pagamento, notas fiscais e comprovantes.
                 </p>
@@ -468,13 +467,16 @@ for forn in df_view.to_dict("records"):
             """, unsafe_allow_html=True)
 
             if can_edit:
+                doc_cnt_key = f"up_docs_cnt_{setor}_{st.session_state.evento_id}"
+                if doc_cnt_key not in st.session_state:
+                    st.session_state[doc_cnt_key] = 0
                 c_up_d1, c_up_d2 = st.columns([2.2, 1.2])
                 with c_up_d1:
                     novos_docs = st.file_uploader(
                         f"📁 Adicionar documento ({setor})",
                         type=["pdf", "png", "jpg", "jpeg", "docx", "xlsx", "txt"],
                         accept_multiple_files=True,
-                        key=f"up_docs_{setor}_{st.session_state.evento_id}",
+                        key=f"up_docs_{setor}_{st.session_state.evento_id}_{st.session_state[doc_cnt_key]}",
                         help="Envie contrato assinado, recibos ou notas fiscais."
                     )
                 with c_up_d2:
@@ -496,10 +498,13 @@ for forn in df_view.to_dict("records"):
                             item["documentos"].append(doc_obj)
                             hashes_existentes.add(doc_obj["hash"])
                             adicionados_docs += 1
+                    st.session_state[doc_cnt_key] += 1
                     if adicionados_docs > 0:
                         shared.salvar_dados(st.session_state.dados)
                         st.toast(f"✅ {adicionados_docs} documento(s) arquivado(s) na pasta de {setor}!", icon="📁")
-                        st.rerun()
+                    else:
+                        st.toast("ℹ️ Os documentos enviados já estavam arquivados.", icon="ℹ️")
+                    st.rerun()
 
             if documentos:
                 st.markdown("<div style='height: 4px;'></div>", unsafe_allow_html=True)
@@ -538,12 +543,12 @@ for forn in df_view.to_dict("records"):
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                     <span style="font-size: 1.25rem;">{icon_ext}</span>
                                     <div>
-                                        <div style="font-size: 0.88rem; font-weight: 600; color: #1E293B;">{d_nome}</div>
-                                        <div style="font-size: 0.74rem; color: #64748B;">{d_tam} KB {f'• Enviado em {d_data}' if d_data else ''}</div>
+                                        <div style="font-size: 0.88rem; font-weight: 600; color: #1E293B;">{html.escape(str(d_nome))}</div>
+                                        <div style="font-size: 0.74rem; color: #64748B;">{d_tam} KB {f'• Enviado em {html.escape(str(d_data))}' if d_data else ''}</div>
                                     </div>
                                 </div>
                                 <span style="font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; {badge_style}">
-                                    {d_tipo}
+                                    {html.escape(str(d_tipo))}
                                 </span>
                             </div>
                         </div>
@@ -581,7 +586,7 @@ with cb1:
     st.download_button(
         "📥 Exportar Excel",
         data=excel_bytes,
-        file_name=f"AT_{evento_atual['noivos'].replace(' ', '_').replace('&','e')}.xlsx",
+        file_name=f"AT_{shared.sanitizar_nome_arquivo(evento_atual['noivos'])}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         key="dl_forn",
     )

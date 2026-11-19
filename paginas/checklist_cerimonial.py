@@ -56,7 +56,11 @@ else:
     df_ck_tasks = pd.DataFrame(checklist_cerim_items)
     if df_ck_tasks.empty:
         df_ck_tasks = pd.DataFrame(columns=["id", "grupo", "tarefa", "feito"])
-        
+    else:
+        df_ck_tasks["grupo"] = df_ck_tasks["grupo"].fillna("").astype(str)
+        df_ck_tasks["tarefa"] = df_ck_tasks["tarefa"].fillna("").astype(str)
+        df_ck_tasks["feito"] = df_ck_tasks["feito"].fillna(False).astype(bool)
+
     df_ck_edit = st.data_editor(
         df_ck_tasks,
         column_config={
@@ -77,21 +81,24 @@ else:
         hide_index=True,
         use_container_width=True,
         num_rows="dynamic",
-        key="df_ck_cerim_editor"
+        key=f"df_ck_cerim_editor_{st.session_state.evento_id}"
     )
-    
-    if not df_ck_edit.equals(df_ck_tasks):
+
+    df_ck_edit_norm = df_ck_edit.copy()
+    if not df_ck_edit_norm.empty:
+        df_ck_edit_norm["grupo"] = df_ck_edit_norm["grupo"].fillna("").astype(str)
+        df_ck_edit_norm["tarefa"] = df_ck_edit_norm["tarefa"].fillna("").astype(str)
+        df_ck_edit_norm["feito"] = df_ck_edit_norm["feito"].fillna(False).astype(bool)
+
+    if not df_ck_edit_norm.equals(df_ck_tasks):
         new_tasks = []
-        for i, row in df_ck_edit.iterrows():
+        for i, row in df_ck_edit_norm.iterrows():
             row_dict = row.to_dict()
             if not row_dict.get("id") or pd.isna(row_dict.get("id")) or str(row_dict.get("id")).strip() == "":
                 row_dict["id"] = "cc_" + "".join(random.choices(string.digits, k=6))
-            if pd.isna(row_dict.get("tarefa")):
-                row_dict["tarefa"] = ""
-            if "feito" not in row_dict or pd.isna(row_dict["feito"]) or row_dict["feito"] is None:
-                row_dict["feito"] = False
-            else:
-                row_dict["feito"] = bool(row_dict["feito"])
+            row_dict["grupo"] = str(row_dict.get("grupo") or "").strip()
+            row_dict["tarefa"] = str(row_dict.get("tarefa") or "").strip()
+            row_dict["feito"] = bool(row_dict.get("feito", False))
             new_tasks.append(row_dict)
             
         evento_atual["checklist_cerimonial"] = new_tasks

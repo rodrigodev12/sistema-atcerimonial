@@ -1,3 +1,4 @@
+import html
 import streamlit as st
 import pandas as pd
 import shared
@@ -93,13 +94,19 @@ def render_linha_tempo(roteiro_list):
     </style>
     """, unsafe_allow_html=True)
 
+    def _clean(val) -> str:
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return ""
+        s = str(val).strip()
+        return "" if s.lower() == "nan" else html.escape(s)
+
     timeline_html = '<div class="timeline-container">'
     for r in roteiro_list:
-        horario = r.get("HORÁRIO", "") or r.get("horario", "")
-        momento = r.get("MOMENTO", "") or r.get("momento", "")
-        responsavel = r.get("RESPONSÁVEL", "") or r.get("responsavel", "")
-        local = r.get("LOCAL", "") or r.get("local", "")
-        obs = r.get("OBSERVAÇÃO", "") or r.get("observacao", "")
+        horario = _clean(r.get("HORÁRIO") or r.get("horario"))
+        momento = _clean(r.get("MOMENTO") or r.get("momento"))
+        responsavel = _clean(r.get("RESPONSÁVEL") or r.get("responsavel"))
+        local = _clean(r.get("LOCAL") or r.get("local"))
+        obs = _clean(r.get("OBSERVAÇÃO") or r.get("observacao"))
         
         obs_html = f'<div class="timeline-obs">💡 <b>Obs:</b> {obs}</div>' if obs else ""
         
@@ -119,7 +126,15 @@ def render_linha_tempo(roteiro_list):
     st.markdown(timeline_html, unsafe_allow_html=True)
 
 if is_admin:
-    df_rot  = pd.DataFrame(roteiro)
+    df_rot = pd.DataFrame(roteiro)
+    if df_rot.empty:
+        df_rot = pd.DataFrame(columns=["HORÁRIO", "MOMENTO", "RESPONSÁVEL", "LOCAL", "OBSERVAÇÃO"])
+    else:
+        for col in ["HORÁRIO", "MOMENTO", "RESPONSÁVEL", "LOCAL", "OBSERVAÇÃO"]:
+            if col not in df_rot.columns:
+                df_rot[col] = ""
+            df_rot[col] = df_rot[col].fillna("").astype(str)
+
     rot_cfg = {
         "HORÁRIO":     st.column_config.TextColumn("Horário",     width="small"),
         "MOMENTO":     st.column_config.TextColumn("Momento",     width="large"),
@@ -137,8 +152,9 @@ if is_admin:
         key=f"ed_rot_{st.session_state.evento_id}",
     )
 
-    if not df_rot_edit.equals(df_rot):
-        evento_atual["roteiro"] = df_rot_edit.to_dict(orient="records")
+    df_rot_edit_norm = df_rot_edit.fillna("").astype(str)
+    if not df_rot_edit_norm.equals(df_rot):
+        evento_atual["roteiro"] = df_rot_edit_norm.to_dict(orient="records")
         shared.salvar_dados(st.session_state.dados)
         st.toast("Roteiro salvo!", icon="⏱️")
         st.rerun()
@@ -149,7 +165,7 @@ if is_admin:
         st.download_button(
             "📥 Exportar Excel",
             data=excel_rot,
-            file_name=f"AT_{evento_atual['noivos'].replace(' ', '_').replace('&','e')}.xlsx",
+            file_name=f"AT_{shared.sanitizar_nome_arquivo(evento_atual['noivos'])}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_rot",
         )
