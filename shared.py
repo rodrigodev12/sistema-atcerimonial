@@ -42,6 +42,7 @@ SETORES_PADRAO = [
     "Cabine de fotos",
     "Carro da noiva",
     "Celebrante",
+    "Cerimonial",
     "Comida Japonesa",
     "Decoração",
     "Dia da noiva",
@@ -238,6 +239,7 @@ def _novo_evento(noivos: str, data: str) -> dict:
         ],
         "briefing": _novo_briefing(),
         "roteiro": [r.copy() for r in ROTEIRO_PADRAO],
+        "_migrated_setor_cerimonial": True,
     }
 
 def carregar_dados() -> dict:
@@ -275,6 +277,24 @@ def carregar_dados() -> dict:
             if "VALOR CONTRATO" not in forn:
                 forn["VALOR CONTRATO"] = 0.0
                 modificado = True
+
+        if not ev.get("_migrated_setor_cerimonial"):
+            forns = ev.setdefault("fornecedores", [])
+            setores_existentes = {str(f.get("SETOR", "")).strip().lower() for f in forns}
+            if "cerimonial" not in setores_existentes:
+                forns.append({
+                    "SETOR": "Cerimonial",
+                    "EMPRESA": "",
+                    "RESPONSÁVEL": "",
+                    "CEL/TEL": "",
+                    "HORA EXTRA": 0.0,
+                    "VALOR CONTRATO": 0.0,
+                    "INSTAGRAM": "",
+                    "OBSERVAÇÃO": "",
+                    "STATUS": "Orçando",
+                })
+            ev["_migrated_setor_cerimonial"] = True
+            modificado = True
                 
         if "checklist" in ev:
             old_checklist = ev.pop("checklist")
