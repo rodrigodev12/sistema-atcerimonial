@@ -239,6 +239,7 @@ def _novo_evento(noivos: str, data: str) -> dict:
         ],
         "briefing": _novo_briefing(),
         "roteiro": [r.copy() for r in ROTEIRO_PADRAO],
+        "arquivado": False,
         "_migrated_setor_cerimonial": True,
     }
 
@@ -685,7 +686,20 @@ def parse_data_evento(data_str):
             pass
     return None
 
-def ordenar_eventos_por_proximidade(eventos_dict: dict) -> list:
+def evento_esta_arquivado(evento: dict) -> bool:
+    """Retorna True se o evento estiver marcado como arquivado."""
+    return bool(evento.get("arquivado", False)) if isinstance(evento, dict) else False
+
+def evento_ja_passou(evento: dict) -> bool:
+    """Retorna True se a data do evento já tiver passado (anterior a hoje)."""
+    dias = calcular_dias_restantes_evento(evento)
+    return dias is not None and dias < 0
+
+def ordenar_eventos_por_proximidade(
+    eventos_dict: dict,
+    incluir_arquivados: bool = True,
+    apenas_arquivados: bool = False,
+) -> list:
     """Retorna as chaves dos eventos ordenadas pela proximidade da data em relação a hoje:
     1. Eventos futuros mais próximos (de hoje em diante, em ordem cronológica crescente)
     2. Eventos passados (dos mais recentes aos mais antigos)
@@ -693,6 +707,13 @@ def ordenar_eventos_por_proximidade(eventos_dict: dict) -> list:
     """
     if not eventos_dict:
         return []
+
+    if apenas_arquivados:
+        chaves = [k for k, v in eventos_dict.items() if evento_esta_arquivado(v)]
+    elif not incluir_arquivados:
+        chaves = [k for k, v in eventos_dict.items() if not evento_esta_arquivado(v)]
+    else:
+        chaves = list(eventos_dict.keys())
 
     try:
         from zoneinfo import ZoneInfo
@@ -719,7 +740,7 @@ def ordenar_eventos_por_proximidade(eventos_dict: dict) -> list:
             # Passados: mais recentes primeiro (abs(diff) = 1, 2, ...)
             return (1, abs(diff), str(ev.get("noivos", "")))
 
-    return sorted(eventos_dict.keys(), key=chave_proximidade)
+    return sorted(chaves, key=chave_proximidade)
 
 def get_ev(dados: dict, ev_id: str) -> dict:
     return dados["eventos"][ev_id]

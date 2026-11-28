@@ -805,9 +805,30 @@ if st.session_state.get("logado") and st.session_state.get("tipo_usuario") == "c
 with st.sidebar:
     # --- Rodapé (Mostrado nativamente abaixo do st.navigation) ---
     if is_admin:
-        lista_ev = shared.ordenar_eventos_por_proximidade(st.session_state.dados["eventos"])
-        if not lista_ev:
-            lista_ev = list(st.session_state.dados.get("eventos", {}).keys())
+        eventos_dict = st.session_state.dados.get("eventos", {})
+        lista_ativos = shared.ordenar_eventos_por_proximidade(eventos_dict, incluir_arquivados=False)
+        lista_arquivados = shared.ordenar_eventos_por_proximidade(eventos_dict, apenas_arquivados=True)
+        lista_todos = lista_ativos + lista_arquivados
+        lista_passados_ativos = [eid for eid in lista_ativos if shared.evento_ja_passou(eventos_dict[eid])]
+
+        def _fmt_ev_label(x):
+            ev_i = eventos_dict[x]
+            base = f"{ev_i['noivos']} ({ev_i['data']})" if ev_i.get("data") else ev_i["noivos"]
+            return f"📦 {base}" if shared.evento_esta_arquivado(ev_i) else base
+
+        mostrar_arquivados = False
+        if lista_arquivados:
+            if not lista_ativos:
+                mostrar_arquivados = True
+                st.caption("Todos os eventos cadastrados estão arquivados.")
+            else:
+                mostrar_arquivados = st.checkbox(
+                    f"📦 Mostrar arquivados ({len(lista_arquivados)})",
+                    value=False,
+                    key="sb_ver_arquivados",
+                )
+
+        lista_ev = lista_todos if mostrar_arquivados else lista_ativos
 
         if not lista_ev:
             st.warning("Nenhum evento cadastrado.")
@@ -816,14 +837,16 @@ with st.sidebar:
         else:
             if "sel_ev" not in st.session_state or st.session_state.sel_ev not in lista_ev:
                 st.session_state.sel_ev = lista_ev[0]
+            if "sb_ev" in st.session_state and st.session_state.sb_ev not in lista_ev:
+                del st.session_state["sb_ev"]
 
             idx_sel = lista_ev.index(st.session_state.sel_ev) if st.session_state.sel_ev in lista_ev else 0
 
             st.session_state.evento_id = st.selectbox(
-                "Evento Ativo",
+                "Evento Ativo" if not mostrar_arquivados else "Evento Selecionado",
                 lista_ev,
                 index=idx_sel,
-                format_func=lambda x: f"{st.session_state.dados['eventos'][x]['noivos']} ({st.session_state.dados['eventos'][x]['data']})" if st.session_state.dados['eventos'][x].get('data') else st.session_state.dados['eventos'][x]['noivos'],
+                format_func=_fmt_ev_label,
                 key="sb_ev",
             )
             st.session_state.sel_ev = st.session_state.evento_id
@@ -995,12 +1018,68 @@ with st.sidebar:
                 st.session_state.novo_ev_cred = None
                 st.rerun()
 
+        with st.expander(f"📦 Arquivar Eventos ({len(lista_passados_ativos)} passado(s))"):
+            if lista_passados_ativos:
+                st.caption("Eventos cuja data já passou podem ser arquivados para manter sua lista limpa.")
+                ev_arq_id = st.selectbox(
+                    "Evento passado para arquivar:",
+                    lista_passados_ativos,
+                    format_func=_fmt_ev_label,
+                    key="sb_arq_ev",
+                )
+                if st.button("📦 Arquivar Evento", key="btn_arq_ev", use_container_width=True):
+                    eventos_dict[ev_arq_id]["arquivado"] = True
+                    shared.salvar_dados(st.session_state.dados)
+                    if st.session_state.sel_ev == ev_arq_id:
+                        restantes = [eid for eid in lista_ativos if eid != ev_arq_id]
+                        st.session_state.sel_ev = restantes[0] if restantes else (lista_arquivados[0] if lista_arquivados else ev_arq_id)
+                        st.session_state.evento_id = st.session_state.sel_ev
+                        st.session_state.pop("sb_ev", None)
+                    st.toast("📦 Evento arquivado com sucesso!", icon="📦")
+                    st.rerun()
+
+                if len(lista_passados_ativos) > 1:
+                    if st.button(
+                        f"📦 Arquivar Todos os Passados ({len(lista_passados_ativos)})",
+                        key="btn_arq_todos_passados",
+                        use_container_width=True,
+                    ):
+                        for eid in lista_passados_ativos:
+                            eventos_dict[eid]["arquivado"] = True
+                        shared.salvar_dados(st.session_state.dados)
+                        restantes = [eid for eid in lista_ativos if eid not in lista_passados_ativos]
+                        st.session_state.sel_ev = restantes[0] if restantes else lista_passados_ativos[0]
+                        st.session_state.evento_id = st.session_state.sel_ev
+                        st.session_state.pop("sb_ev", None)
+                        st.toast(f"📦 {len(lista_passados_ativos)} eventos passados arquivados!", icon="📦")
+                        st.rerun()
+            else:
+                st.caption("Nenhum evento passado pendente de arquivamento.")
+
+            if lista_arquivados:
+                st.markdown("<hr style='opacity:.15; margin:10px 0;'>", unsafe_allow_html=True)
+                st.markdown(f"**Eventos Arquivados ({len(lista_arquivados)})**")
+                ev_desarq_id = st.selectbox(
+                    "Selecione para restaurar:",
+                    lista_arquivados,
+                    format_func=_fmt_ev_label,
+                    key="sb_desarq_ev",
+                )
+                if st.button("♻️ Desarquivar Evento", key="btn_desarq_ev", use_container_width=True):
+                    eventos_dict[ev_desarq_id]["arquivado"] = False
+                    shared.salvar_dados(st.session_state.dados)
+                    st.session_state.sel_ev = ev_desarq_id
+                    st.session_state.evento_id = ev_desarq_id
+                    st.session_state.pop("sb_ev", None)
+                    st.toast("♻️ Evento restaurado para os eventos ativos!", icon="✅")
+                    st.rerun()
+
         if len(st.session_state.dados["eventos"]) > 1:
             with st.expander("🗑️ Excluir Evento"):
                 ev_del = st.selectbox(
                     "Evento para excluir",
-                    lista_ev,
-                    format_func=lambda x: f"{st.session_state.dados['eventos'][x]['noivos']} ({st.session_state.dados['eventos'][x]['data']})" if st.session_state.dados['eventos'][x].get('data') else st.session_state.dados['eventos'][x]['noivos'],
+                    lista_todos,
+                    format_func=_fmt_ev_label,
                     key="sb_del",
                 )
                 confirm_del = st.checkbox("Confirmo a exclusão permanente", key="ck_del")
@@ -1012,7 +1091,10 @@ with st.sidebar:
                         }
                         del st.session_state.dados["eventos"][ev_del]
                         shared.salvar_dados(st.session_state.dados)
-                        novo_sel = list(st.session_state.dados["eventos"].keys())[0]
+                        restantes_ativos = shared.ordenar_eventos_por_proximidade(
+                            st.session_state.dados["eventos"], incluir_arquivados=False
+                        )
+                        novo_sel = restantes_ativos[0] if restantes_ativos else list(st.session_state.dados["eventos"].keys())[0]
                         st.session_state.sel_ev = novo_sel
                         st.session_state.evento_id = novo_sel
                         st.rerun()

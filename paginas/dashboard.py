@@ -37,6 +37,22 @@ if is_admin:
                     else:
                         st.warning("O título não pode ficar vazio.")
 
+# 📦 Aviso de evento arquivado
+evento_arquivado = shared.evento_esta_arquivado(evento_atual)
+if evento_arquivado:
+    if is_admin:
+        c_arq_msg, c_arq_btn = st.columns([4.2, 1.4])
+        with c_arq_msg:
+            st.warning("📦 **Este evento está arquivado.**")
+        with c_arq_btn:
+            if st.button("♻️ Desarquivar", key="dash_btn_desarquivar", use_container_width=True):
+                evento_atual["arquivado"] = False
+                shared.salvar_dados(st.session_state.dados)
+                st.toast("♻️ Evento restaurado para os eventos ativos!", icon="✅")
+                st.rerun()
+    else:
+        st.info("📦 **Este evento está arquivado para consulta.**")
+
 # ⏳ Contagem Regressiva
 dias = shared.calcular_dias_restantes_evento(evento_atual)
 if dias is not None:
@@ -45,7 +61,25 @@ if dias is not None:
     elif dias == 0:
         st.success(f"🎉 **É hoje! O grande dia chegou! 💍**")
     else:
-        st.success(f"✨ **O casamento aconteceu em {evento_atual['data']}! 🎉**")
+        if is_admin and not evento_arquivado:
+            c_pass_msg, c_pass_btn = st.columns([4.2, 1.4])
+            with c_pass_msg:
+                st.success(f"✨ **O casamento aconteceu em {evento_atual['data']}! 🎉**")
+            with c_pass_btn:
+                if st.button("📦 Arquivar Evento", key="dash_btn_arquivar", use_container_width=True):
+                    evento_atual["arquivado"] = True
+                    shared.salvar_dados(st.session_state.dados)
+                    ativos_restantes = shared.ordenar_eventos_por_proximidade(
+                        st.session_state.dados.get("eventos", {}), incluir_arquivados=False
+                    )
+                    if ativos_restantes:
+                        st.session_state.sel_ev = ativos_restantes[0]
+                        st.session_state.evento_id = ativos_restantes[0]
+                        st.session_state.pop("sb_ev", None)
+                    st.toast("📦 Evento arquivado com sucesso!", icon="📦")
+                    st.rerun()
+        else:
+            st.success(f"✨ **O casamento aconteceu em {evento_atual['data']}! 🎉**")
 else:
     st.warning(f"Data do evento cadastrada: **{evento_atual['data']}** (insira no formato DD/MM/AAAA para habilitar contagem)")
 
